@@ -1,6 +1,6 @@
 {
   "name": "codex-usage-cost-calculator",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Track OpenAI Codex token usage and estimate API costs in USD by model, project and day. Offline CLI and Node.js library.",
   "license": "MIT",
   "repository": "github:IHKYoung/codex-usage-cost-calculator",
@@ -33,6 +33,7 @@
     "api-cost",
     "cost-calculator",
     "usage-tracker",
+    "model-monitor",
     "cli"
   ]
 }

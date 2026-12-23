@@ -11,7 +11,7 @@ const sample = (turn_id, response_id, model) => ({
 });
 
 module.exports = [
-  { type: 'session_meta', payload: { id: 'demo' } },
+  { type: 'session_meta', payload: { id: 'demo', thread_source: 'user' } },
   context('first', 'gpt-6.3-astra'),
   sample('first', 'r1', 'gpt-6.3-astra'),
   sample('first', 'r2', 'gpt-6.2-sol'),

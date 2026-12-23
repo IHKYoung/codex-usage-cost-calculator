@@ -19,6 +19,7 @@ npx --yes github:IHKYoung/codex-usage-cost-calculator --month
 | 今天用了多少 | `--today` |
 | 当前项目本月折合多少钱 | `--month --project .` |
 | 写代码时持续查看用量，每 10 秒刷新 | `--today --watch` |
+| 监控模型切换、服务端改派和后台调用 | `--today --monitor --watch` |
 | 按日期导出每日用量和费用 | `--since 2026-12-01 --until 2026-12-07 --json` |
 | 从另一个 Codex 目录读取 | `--home /path/to/codex` |
 
@@ -61,6 +62,27 @@ gpt-6.2-sol    500,000    $0.40  500,000        0         0        0
 | Unknown | 找不到可用的模型名称 |
 
 样例里有一轮选择了 Astra，其中一条请求记录的模型却是 Sol。这 25 万个 Token 和对应的 0.20 美元计入 Sol，差异保留在 `contextDifferences`。[Codex 协议](https://github.com/openai/codex/blob/11be221f5a8623e7a9e32b446a26106eec7ccca4/codex-rs/protocol/src/protocol.rs#L2685-L2696)记录采样时选择的模型。[服务端改派事件](https://github.com/openai/codex/blob/11be221f5a8623e7a9e32b446a26106eec7ccca4/codex-rs/rollout/src/policy.rs#L193-L216)通常不会写入本地日志，因此无法据此确认最终的服务端路由。
+
+## Codex 会在后台换模型吗？
+
+```sh
+npx --yes github:IHKYoung/codex-usage-cost-calculator --today --monitor --watch
+```
+
+每 10 秒查看一次本地记录。用 `--month --monitor --json` 可以导出本月的观测结果。
+
+| 看到什么 | 能判断什么 |
+| --- | --- |
+| 同一会话的请求模型切换 | 相邻两条直接记录的模型名发生了变化。看时间和轮次，可以区分同轮变化与之后继续会话时切换。切换原因仍需另查。 |
+| 请求模型与服务端报告 | [Codex 自己会比较两个标识](https://github.com/openai/codex/blob/49f90c0444d93352a54c69bc9c0537495ca58a3c/codex-rs/core/src/session/mod.rs#L5574-L5602)。有记录时显示一致或不同，缺少回报时显示无法核实。 |
+| [`model/rerouted` 通知](https://learn.chatgpt.com/docs/app-server) | 服务端明确报告了改派。有些日志只保留事件名。一次改派也可能同时产生标识差异提示，两项不能相加。 |
+| 后台调用 | 生成标题、摘要、描述可以单独调用模型。按任务列出成功次数、Token 和标准价估算，单独统计失败次数。为防重复，后台用量不计入会话合计。 |
+
+主会话、子代理和自动审核按线程来源分组。主会话也可能包含自动步骤。模型切换按后一次请求的当地日期归档，最多列出每天最近 20 次变化和 20 条异常或改派信号。工具不会仅凭时间接近，把一条后台记录或改派通知的 Token 分配到某个对话。
+
+开启监控后，只读 Codex 主目录的 `log/*.log` 和最新的 `logs_N.sqlite`（需 Node 支持 `node:sqlite`）。macOS 默认主目录还会配合 `~/Library/Logs/com.openai.codex`。用 `--runtime-dir DIR` 可指定其他运行日志目录，支持包含顶层 `timestamp`、`method`、`params` 的改派通知 JSONL。指定项目时跳过无法可靠归属的全局日志。
+
+日志可能被抽样、清理或省略。两个标识一致也无法独立验证后台实际运行的模型。命令行只在进程内保存监控状态，不改动 Codex 设置，不代理网络流量。
 
 ## 费用和账单有什么区别？
 

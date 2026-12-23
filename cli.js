@@ -2,7 +2,7 @@
 'use strict';
 
 const { parseArgs } = require('node:util');
-const { createMonitor, summarize } = require('./index');
+const { createMonitor, summarize, modelOverview } = require('./index');
 
 const help = [
   'Codex Usage & API Cost Calculator',
@@ -10,7 +10,9 @@ const help = [
   '',
   'Usage: codex-usage-cost [--today | --month | --since YYYY-MM-DD --until YYYY-MM-DD]',
   '                        [--project DIR] [--home DIR] [--json] [--watch] [--interval SECONDS]',
-  '                        [--demo] [--help]',
+  '                        [--monitor] [--runtime-dir DIR] [--demo] [--help]',
+  '--monitor: compare server reports and reroute notices, list background tasks separately.',
+  '--runtime-dir: read additional runtime .log or timestamped notification .jsonl files.',
   'Defaults: all local dates, $CODEX_HOME or ~/.codex, refresh every 10s in watch mode.',
   'Model source: request > same-turn context > thread settings > unknown.',
   'No API key or network access needed to scan. Estimates do not measure subscription charges.',
@@ -30,6 +32,36 @@ function estimate(data) {
 }
 
 const number = n => n.toLocaleString('en-US');
+
+function formatMonitor(report) {
+  const routing = report.routing;
+  const v = modelOverview(report.daily, routing.daily);
+  const lines = ['', 'Model monitor · local observations'];
+  if (v.lastUser) lines.push('Latest user-thread request: ' + v.lastUser.model + ' · ' + v.lastUser.timestamp);
+  for (const g of v.groups) lines.push('  ' + g.origin + ' · ' + g.model + ': ' +
+    number(g.totalTokens) + ' tokens (' + number(g.directTokens) + ' with a request model)');
+  lines.push('Within-session request model changes: ' + v.changes);
+  for (const change of v.recentChanges.slice(0, 5)) {
+    lines.push('  ' + change.timestamp + ' · ' + change.origin + ' · ' + change.from + ' → ' + change.to);
+  }
+  if (routing.excluded) return lines.concat('Global runtime logs excluded by --project.');
+  const sources = Object.entries(routing.sources).map(([key, value]) => key + '=' + value);
+  lines.push('Runtime sources: ' + (sources.join(', ') || 'none available'));
+  lines.push(v.matched + v.mismatch
+    ? 'Server reports: ' + v.matched + ' matched, ' + v.mismatch + ' mismatched'
+    : 'No server model reports in range. Verification unavailable.');
+  lines.push('Explicit reroute notices: ' + v.rerouted + ' (may overlap with mismatches)');
+  for (const s of v.signals) {
+    lines.push('  ' + s.last + ' · ' + s.kind + ' · ' + (s.from || '?') + ' → ' + (s.to || '?') + ' × ' + s.count);
+  }
+  lines.push('Background calls: ' + v.backgroundCalls + ' successful · excluded from session totals');
+  for (const task of v.background) {
+    lines.push('  ' + task.model + ' · ' + task.task + ' × ' + task.calls + ' · ' + number(task.totalTokens) +
+      ' tokens · ' + money(task.costUSD) + (task.errors ? ' · ' + task.errors + ' errors' : '') +
+      (task.missingUsage ? ' · ' + task.missingUsage + ' missing usage' : ''));
+  }
+  return lines;
+}
 
 function format(report, demo) {
   const t = report.totals;
@@ -60,6 +92,7 @@ function format(report, demo) {
       lines.push('Context ' + context + ' → request ' + model + ' · ' + number(count) + ' tokens');
     }
   }
+  if (report.routing) lines.push(...formatMonitor(report));
   if (report.diagnostics.missingDates) lines.push('Skipped entries without dates: ' + report.diagnostics.missingDates);
   lines.push('', 'Standard API token rates as of ' + report.pricing.asOf + '. Actual subscription charges may differ.',
     'Source columns show tokens. Local records cannot verify backend routing.');
@@ -71,14 +104,16 @@ function main() {
     home: { type: 'string' }, project: { type: 'string' }, json: { type: 'boolean' },
     since: { type: 'string' }, until: { type: 'string' }, today: { type: 'boolean' }, month: { type: 'boolean' },
     demo: { type: 'boolean' }, watch: { type: 'boolean', short: 'w' },
+    monitor: { type: 'boolean' }, 'runtime-dir': { type: 'string' },
     interval: { type: 'string', default: '10' }, help: { type: 'boolean', short: 'h' },
   } });
   if (values.help) return console.log(help);
+  if (values['runtime-dir']) { values.runtimeDir = values['runtime-dir']; values.monitor = true; }
   const seconds = Number(values.interval);
   if (!Number.isInteger(seconds) || seconds < 1 || seconds > 86400) throw new Error('Interval must be 1–86400 seconds.');
   const { today, month, since, until } = values;
   if ([today, month, since || until].filter(Boolean).length > 1) throw new Error('Choose --today, --month or a date range.');
-  if (values.demo && (values.project || values.home || today || month || since || until)) {
+  if (values.demo && (values.project || values.home || values.runtimeDir || today || month || since || until)) {
     throw new Error('Use --demo without date or filesystem filters.');
   }
   const monitor = values.demo ? null : createMonitor(values);
@@ -86,6 +121,9 @@ function main() {
     const now = new Intl.DateTimeFormat('sv-SE').format(new Date());
     const range = today || month ? { since: month ? now.slice(0, 7) + '-01' : now, until: now } : { since, until };
     const report = values.demo ? summarize([require('./example/demo')], range) : monitor.read(range);
+    if (values.demo && values.monitor) {
+      report.routing = { sources: { demo: 'synthetic' }, daily: [] };
+    }
     if (values.watch && !values.json && process.stdout.isTTY) console.clear();
     console.log(values.json ? JSON.stringify(report) : format(report, values.demo));
   }

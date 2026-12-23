@@ -17,6 +17,7 @@ npx --yes github:IHKYoung/codex-usage-cost-calculator --month
 | How much have I used today? | `--today` |
 | How many tokens has this project used? | `--project .` |
 | Which models are consuming tokens as I work? | `--today --watch` |
+| Did Codex switch models? Show server reports and background tasks | `--today --monitor --watch` |
 | How do I get a daily breakdown for a date range? | `--since 2026-12-01 --until 2026-12-07 --json` |
 | Can I try it without my own Codex logs? | `--demo` |
 
@@ -83,6 +84,25 @@ If the request and turn disagree, the request wins. The report keeps that differ
 
 The [Codex protocol](https://github.com/openai/codex/blob/11be221f5a8623e7a9e32b446a26106eec7ccca4/codex-rs/protocol/src/protocol.rs#L2685-L2696) records the model selected for sampling. [Routing events](https://github.com/openai/codex/blob/11be221f5a8623e7a9e32b446a26106eec7ccca4/codex-rs/rollout/src/policy.rs#L193-L216) are generally omitted from saved logs. Local records cannot verify the final backend model.
 
+## Did Codex switch models?
+
+```sh
+npx --yes github:IHKYoung/codex-usage-cost-calculator --today --monitor --watch
+```
+
+The monitor refreshes every ten seconds. Use `--month --monitor --json` to inspect a longer period. Look for four different signals.
+
+| Signal | What it tells you |
+| --- | --- |
+| Request model changes | Two successive usage records in one session name different models. The report shows whether they came from the same turn. A manual switch or a later conversation can explain this. |
+| Server reports | [Codex compares](https://github.com/openai/codex/blob/49f90c0444d93352a54c69bc9c0537495ca58a3c/codex-rs/core/src/session/mod.rs#L5574-L5602) the requested and reported model names. A mismatch shows both when the trace includes them. No report means verification is unavailable. |
+| Explicit reroutes | [`model/rerouted`](https://learn.chatgpt.com/docs/app-server) indicates a reported reroute. Some logs only retain the event name. A mismatch and a notice can describe the same request. Never sum these counts. |
+| Background calls | Desktop title, description and summary generation have their own models and token counts. These observations are kept separate from session totals to avoid double counting. |
+
+The monitor reads local `log/*.log` files and, where Node provides `node:sqlite`, the latest `logs_N.sqlite` in the Codex home in read-only mode. For the default macOS home it also checks `~/Library/Logs/com.openai.codex`. Use `--runtime-dir DIR` to supply a separate directory of runtime logs or timestamped JSONL notices with top-level `timestamp`, `method` and `params`. It replaces desktop log discovery. Project filters exclude global runtime logs because they generally lack a project identifier. No proxy, traffic capture or change to Codex settings is involved.
+
+`daily[].activity` groups session usage by thread source. User threads can include automated steps. `routing.daily` holds independent server observations and background counts. The latest 20 changes and 20 mismatch or reroute signals per day are retained in detail. A switch belongs to the date of the later record. Global logs may be sampled, rotated or absent. Matching labels cannot establish which hardware or backend ran a request. The monitor never reassigns tokens based on timestamps alone.
+
 ## Run from source
 
 ```sh
@@ -119,6 +139,7 @@ console.log(monitor.read().daily);
 console.log(monitor.read().scan);
 ```
 
+- `readUsage({monitor: true})` includes runtime evidence. `createRoutingMonitor(options).read({since, until})` watches runtime sources independently. `modelOverview(report.daily, report.routing.daily)` combines them for display. The CLI keeps this state in memory only.
 - `readUsage(options)` accepts `home` (one Codex directory or an array), `project`, `since`, `until`, `timeZone` and an optional `price({model, usage, serviceTier, source, timestamp})` callback. Return USD per record or `null` for an unknown price. Set `price: null` to disable pricing.
 - `createMonitor(options).read({since, until})` reuses an in-memory index. It detects replacement, shrinkage and same-size modifications and waits for a newline before counting a partial record. Restart after an in-place rewrite that also grows a file.
 - `readUsageLog(file, {offset, end, includeCwd})` returns compact events, the last complete byte offset and pending byte count. `summarize(iterableOfEventArrays, options)` accepts one array per log. **Event arrays can contain identifiers and paths.** Share only reviewed aggregate reports.
