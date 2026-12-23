@@ -1,16 +1,16 @@
 {
-  "name": "ahausage-core",
-  "version": "0.1.0",
-  "description": "Local Codex token usage by request, model, day and project. No runtime dependencies.",
+  "name": "codex-usage-cost-calculator",
+  "version": "0.2.0",
+  "description": "Track OpenAI Codex token usage and estimate API costs in USD by model, project and day. Offline CLI and Node.js library.",
   "license": "MIT",
-  "repository": "github:IHKYoung/ahausage-core",
+  "repository": "github:IHKYoung/codex-usage-cost-calculator",
   "engines": {
     "node": ">=22"
   },
   "type": "commonjs",
   "main": "index.js",
   "bin": {
-    "ahausage": "cli.js"
+    "codex-usage-cost": "cli.js"
   },
   "files": [
     "cli.js",
@@ -22,5 +22,17 @@
     "test": "node --test",
     "demo": "node cli.js --demo",
     "start": "node cli.js"
-  }
+  },
+  "homepage": "https://github.com/IHKYoung/codex-usage-cost-calculator#readme",
+  "keywords": [
+    "codex",
+    "codex-cli",
+    "openai-codex",
+    "codex-usage",
+    "token-usage",
+    "api-cost",
+    "cost-calculator",
+    "usage-tracker",
+    "cli"
+  ]
 }

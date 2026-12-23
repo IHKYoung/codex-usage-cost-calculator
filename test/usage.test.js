@@ -43,11 +43,11 @@ test('input includes cache reads and writes; output already includes reasoning',
 
 test('compaction and a request without a snapshot count once, even with copied archives', () => {
   const r = summarize([demo, demo]);
-  assert.equal(r.totals.totalTokens, 390);
-  assert.equal(r.totals.compactionTokens, 80);
-  assert.equal(r.models['model-a'].modelSources.turn, 80);
-  assert.equal(r.models['model-b'].modelSources.request, 200);
-  assert.equal(r.diagnostics.duplicates, 3);
+  assert.equal(r.totals.totalTokens, 1_000_000);
+  assert.equal(r.totals.compactionTokens, 250_000);
+  assert.equal(r.models['gpt-6.3-astra'].modelSources.turn, 250_000);
+  assert.equal(r.models['gpt-6.2-sol'].modelSources.request, 500_000);
+  assert.equal(r.diagnostics.duplicates, 4);
 });
 
 test('only use the matching turn, then settings, then unknown', () => {
@@ -89,15 +89,15 @@ test('respect the local day, match directory boundaries, never return a workspac
 });
 
 test('missing prices cannot turn an incomplete aggregate into zero', () => {
-  const r = summarize([demo], { price: ({ model }) => model === 'model-a' ? 1 : null });
+  const r = summarize([demo], { price: ({ model }) => model === 'gpt-6.3-astra' ? 1 : null });
   assert.equal(r.totals.costUSD, null);
-  assert.equal(r.models['model-a'].costUSD, 2);
-  assert.equal(r.models['model-b'].costUSD, null);
+  assert.equal(r.models['gpt-6.3-astra'].costUSD, 2);
+  assert.equal(r.models['gpt-6.2-sol'].costUSD, null);
   assert.equal(r.daily[0].costUSD, null);
 });
 
 function fixture(t) {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ahausage-test-'));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-usage-test-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   fs.mkdirSync(path.join(home, 'sessions'));
   fs.mkdirSync(path.join(home, 'archived_sessions'));
@@ -142,7 +142,7 @@ test('only read session directories; ignore large message bodies and drop privat
 
 test('CLI demo produces machine-readable data without local sessions or identifiers', () => {
   const data = execFileSync(process.execPath, [path.join(__dirname, '..', 'cli.js'), '--demo', '--json'], { encoding: 'utf8' });
-  assert.equal(JSON.parse(data).totals.totalTokens, 390);
+  assert.equal(JSON.parse(data).totals.totalTokens, 1_000_000);
   assert.doesNotMatch(data, /response_id|thread_id|turn_id|cwd|turn-demo/);
 });
 

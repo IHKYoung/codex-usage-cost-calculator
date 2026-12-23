@@ -1,19 +1,22 @@
 'use strict';
 
-// Synthetic example. No access to a Codex installation is required.
-const sample = (id, model, input, cached, output) => ({
+// Four synthetic requests. Each has 40k fresh input, 200k cached input and 10k output.
+const context = (turn_id, model) => ({ type: 'turn_context', payload: { turn_id, model } });
+const sample = (turn_id, response_id, model) => ({
   type: 'token_usage_record',
-  payload: { turn_id: 'turn-demo', response_id: id, model, usage: {
-    input_tokens: input, cached_input_tokens: cached, output_tokens: output,
-    total_tokens: input + output,
+  payload: { turn_id, response_id, model, usage: {
+    input_tokens: 240_000, cached_input_tokens: 200_000, output_tokens: 10_000,
+    reasoning_output_tokens: 2_000, total_tokens: 250_000,
   } },
 });
 
 module.exports = [
   { type: 'session_meta', payload: { id: 'demo' } },
-  { type: 'turn_context', payload: { turn_id: 'turn-demo', model: 'model-a' } },
-  sample('r1', 'model-a', 100, 35, 10),
-  sample('r2', 'model-b', 180, 60, 20),
-  sample('r3', undefined, 75, 10, 5),
+  context('first', 'gpt-6.3-astra'),
+  sample('first', 'r1', 'gpt-6.3-astra'),
+  sample('first', 'r2', 'gpt-6.2-sol'),
+  sample('first', 'r3'),
   { type: 'compacted', payload: { compaction_response_id: 'r3' } },
-].map((event, ordinal) => ({ ...event, timestamp: '2026-01-02T08:00:0' + ordinal + 'Z', ordinal }));
+  context('second', 'gpt-6.2-sol'),
+  sample('second', 'r4', 'gpt-6.2-sol'),
+].map((event, ordinal) => ({ ...event, timestamp: '2026-12-01T08:00:0' + ordinal + 'Z', ordinal }));

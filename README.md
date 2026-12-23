@@ -1,96 +1,134 @@
-# AhaUsage Core
+# Codex Usage & API Cost Calculator
 
-See which Codex model each request was recorded against. A local CLI and Node.js library with no runtime dependencies, no sign-in, and no telemetry.
+**How much would my Codex usage cost on the OpenAI API?** See your token count, the models that used those tokens and the equivalent cost in USD. Filter by day, month or project. The CLI works offline with your local Codex logs. No API key required.
 
-用它看 Codex 消耗了多少 Token、记在哪个模型上，以及多少用量只能从上下文推断。可以按工作目录筛选，也可以让自己的看板直接调用同一个统计核心。
+[中文说明](README.zh-CN.md) · Codex 用了多少 Token？分别用了哪些模型？按 API 价格折合多少钱？
 
-## Try it · 快速试用
+## Check this month’s Codex usage
 
-Node.js 22+。克隆后即可运行，示例全是合成数据。
+With **Node.js 22+** and Git installed, run this in a terminal. The first run downloads the tool from GitHub.
 
 ```sh
-git clone https://github.com/IHKYoung/ahausage-core.git
-cd ahausage-core
-node cli.js --demo
-node cli.js --today
-node cli.js --watch --interval 10
+npx --yes github:IHKYoung/codex-usage-cost-calculator --month
 ```
 
-也可以通过 GitHub 直接试用命令行工具。
+| What do you want to know? | Option |
+| --- | --- |
+| How much have I used today? | `--today` |
+| How many tokens has this project used? | `--project .` |
+| Which models are consuming tokens as I work? | `--today --watch` |
+| How do I get a daily breakdown for a date range? | `--since 2026-12-01 --until 2026-12-07 --json` |
+| Can I try it without my own Codex logs? | `--demo` |
+
+Replace `--month` with any option above. Omit filters to scan all available sessions.
+
+## How much does 1 million Codex tokens cost?
+
+It depends on the model, cache hits and output. Try this **synthetic example** with four requests.
 
 ```sh
-npx --yes github:IHKYoung/ahausage-core --demo
+npx --yes github:IHKYoung/codex-usage-cost-calculator --demo
 ```
 
 ```text
-Model                Tokens      Request         Turn     Settings      Unknown
-model-b                 200          200            0            0            0
-model-a                 190          110           80            0            0
-Request / context differences: 1
-  Context model-a → request model-b · 200 tokens
+1,000,000 tokens  ·  4 usage records  ·  API equivalent: $2.00
+Fresh input 160,000   Cache read 800,000   Cache write 0   Output 40,000
+
+Model           Tokens  API USD  Request     Turn  Settings  Unknown
+gpt-6.3-astra  500,000    $1.60  250,000  250,000         0        0
+gpt-6.2-sol    500,000    $0.40  500,000        0         0        0
 ```
 
-同一轮对话里，上下文指定了 `model-a`。第一笔 110 个 Token 记录的是 A，第二笔 200 个记录的是 B，最后一笔 80 个来自上下文压缩，只有该轮上下文能提供模型名。总数是 390 个，压缩用量已经包含在内。
+Each model handles 80,000 fresh input tokens, 400,000 cache reads and 20,000 output tokens across two requests. Here is where the fourfold difference comes from.
 
-## CLI
+| Model | Fresh input | Cache reads | Output | API equivalent |
+| --- | ---: | ---: | ---: | ---: |
+| GPT-6.3 Astra | $0.64 | $0.16 | $0.80 | **$1.60** |
+| GPT-6.2 Sol | $0.16 | $0.04 | $0.20 | **$0.40** |
 
-| Command | Result |
+Changing the mix of input, cache hits and output changes the answer even at the same total token count.
+
+## How API cost is estimated
+
+For each request, multiply fresh input, cache reads, cache writes and output by their respective [OpenAI API rates](https://developers.openai.com/api/docs/pricing/), divide by one million, then sum the requests. Reasoning is included in output. Compaction is counted once.
+
+- Rates are [bundled locally](lib/pricing.js) as of **2026-12-23**. The CLI uses Standard text-token rates, 30-minute cache writes and, where applicable, long-context rates for the entire request above 272,000 input tokens including cached input. The same snapshot applies to historical usage.
+- This is an **API-equivalent estimate**. ChatGPT subscription charges, Codex credits, Fast mode, external tool fees and discounts have separate billing rules.
+- `codex-auto-review` stays under its original name. For records dated July 30, 2026 UTC or later, the estimate uses GPT-5.6 Luna as a reference based on [OpenAI's Auto-review announcement](https://community.openai.com/t/announcing-a-major-price-drop-for-5-6-terra-and-luna-and-fast-mode-for-5-6-sol/1388484). The CLI marks that assumption.
+
+### Why is my estimate partial?
+
+The CLI keeps all the tokens and displays a subtotal when a model or a used category lacks a rate. For example, if one of the two Astra requests above has an unknown model, you’ll see `$1.20 partial` and 250,000 unpriced tokens.
+
+| JSON field | What it means |
 | --- | --- |
-| `node cli.js` | All available local sessions, grouped by model |
-| `node cli.js --project /path/to/repo --today` | Today's usage in a directory and its descendants |
-| `node cli.js --since 2026-01-01 --until 2026-01-31 --json` | Inclusive local dates, daily totals and model details |
-| `node cli.js --home /path/to/codex --watch --json` | One JSON snapshot per poll, including unchanged snapshots |
-| `node cli.js --help` | All options |
+| `costUSD` | Full estimate, or `null` if any usage lacks a price |
+| `pricedCostUSD` | Known subtotal, or `null` if none of the usage can be priced |
+| `unpricedTokens` / `unpricedRequests` | Usage excluded from that subtotal |
 
-Watch mode polls every 10 seconds by default. Change it with `--interval N` and stop with Ctrl+C. Each snapshot covers the selected range. Do not add snapshots together.
+Run with `--json` and check `models` to see which entries need rates. To [report a missing price](https://github.com/IHKYoung/codex-usage-cost-calculator/issues/new), include only the public model ID, the affected token category and a link to the official rate if available. Keep session logs private.
 
-`--project` 先看本轮的工作目录，再看会话启动目录。它按路径边界匹配子目录，不能判断某次调用修改了哪个文件。缺少目录信息的记录不会计入指定项目。统计周期按本地自然日划分。
+## Which Codex model used the tokens?
 
-## Library · 接入看板
+The last four columns partition each model's tokens by the evidence available.
+
+| Column | Where the model ID came from |
+| --- | --- |
+| Request | The individual usage event, usually `token_usage_record.model` |
+| Turn | The matching `turn_context` when no request model was logged |
+| Settings | The thread settings when the matching context also lacks a model |
+| Unknown | No usable model ID |
+
+If the request and turn disagree, the request wins. The report keeps that difference in `contextDifferences`. In the demo, the turn says Astra but one 250,000-token request says Sol. Its $0.20 goes to Sol.
+
+The [Codex protocol](https://github.com/openai/codex/blob/11be221f5a8623e7a9e32b446a26106eec7ccca4/codex-rs/protocol/src/protocol.rs#L2685-L2696) records the model selected for sampling. [Routing events](https://github.com/openai/codex/blob/11be221f5a8623e7a9e32b446a26106eec7ccca4/codex-rs/rollout/src/policy.rs#L193-L216) are generally omitted from saved logs. Local records cannot verify the final backend model.
+
+## Run from source
 
 ```sh
-npm install github:IHKYoung/ahausage-core
+git clone https://github.com/IHKYoung/codex-usage-cost-calculator.git
+cd codex-usage-cost-calculator
+node cli.js --month
+node cli.js --project . --today --watch --interval 10
+node cli.js --home /path/to/codex --json
+node cli.js --help
+npm test
+```
+
+The scanner reads `sessions/` and `archived_sessions/` under `$CODEX_HOME` or `~/.codex`. Watch mode polls every 10 seconds by default. Each snapshot covers the selected range. Stop with Ctrl+C. `--watch --json` emits one JSON object per poll.
+
+`--project` matches the turn's working directory and subdirectories, falling back to the session directory. Records without a directory are excluded from project reports. This filter cannot identify which files were changed. Date limits use local calendar days and include both endpoints.
+
+## Node.js library
+
+```sh
+npm install github:IHKYoung/codex-usage-cost-calculator
 ```
 
 ```js
-const { readUsage, createMonitor } = require('ahausage-core');
+const { readUsage, createMonitor } = require('codex-usage-cost-calculator');
 
 const report = readUsage({ project: process.cwd(), timeZone: 'Asia/Shanghai' });
-console.log(report.totals.totalTokens);
+console.log(report.totals.totalTokens, report.totals.costUSD);
 for (const [model, usage] of Object.entries(report.models)) {
-  console.log(model, usage.totalTokens, usage.modelSources);
+  console.log(model, usage.costUSD, usage.unpricedTokens, usage.modelSources);
 }
 
 const monitor = createMonitor();
 console.log(monitor.read().daily);
-console.log(monitor.read().scan); // reuse offsets for subsequent reads
+console.log(monitor.read().scan);
 ```
 
-- `readUsage(options)` accepts `home` (one Codex directory or an array), `project`, `since`, `until`, `timeZone` and an optional `price({model, usage, serviceTier, source})` callback. Return a USD estimate per record or `null` for incomplete pricing. Without a callback, no costs are reported.
-- `createMonitor(options).read({since, until})` reuses an in-memory index. The monitor expects append-only JSONL, detects replacement, shrinkage and same-size modifications, and waits for a newline before counting a partial record. Restart it after an in-place rewrite that also grows a file.
-- `readUsageLog(file, {offset, end, includeCwd})` returns compact events, the last complete byte offset and pending byte count. `summarize(iterableOfEventArrays, options)` accepts one event array per log. **Raw event arrays may contain identifiers** and optional paths. Only share reviewed aggregate reports.
+- `readUsage(options)` accepts `home` (one Codex directory or an array), `project`, `since`, `until`, `timeZone` and an optional `price({model, usage, serviceTier, source, timestamp})` callback. Return USD per record or `null` for an unknown price. Set `price: null` to disable pricing.
+- `createMonitor(options).read({since, until})` reuses an in-memory index. It detects replacement, shrinkage and same-size modifications and waits for a newline before counting a partial record. Restart after an in-place rewrite that also grows a file.
+- `readUsageLog(file, {offset, end, includeCwd})` returns compact events, the last complete byte offset and pending byte count. `summarize(iterableOfEventArrays, options)` accepts one array per log. **Event arrays can contain identifiers and paths.** Share only reviewed aggregate reports.
 
-## What the model columns mean · 模型归属
+## Privacy and accuracy
 
-The four source columns partition each model's **tokens**, not request counts.
+The CLI has zero runtime dependencies. It reads local logs without changing them. It never reads login credentials, probes models or uploads reports. Reports include dates, usage and model IDs. Downloading the software requires network access. Scanning works offline.
 
-| Source | Evidence |
-| --- | --- |
-| Request | Model recorded on the individual usage event, usually `token_usage_record.model` |
-| Turn | Model from the matching `turn_context` when request metadata is absent |
-| Settings | Model from the thread settings when no matching context supplies it |
-| Unknown | No usable model field |
+The scanner pairs requests with legacy `token_count` snapshots, deduplicates response IDs and repeated cumulative counts, and skips inherited fork prefixes when the log declares an ordinal boundary. Missing sessions or incomplete identifiers can affect totals.
 
-遇到冲突，优先按请求中的模型分配 Token，在 `contextDifferences` 里保留冲突的上下文模型及对应 Token。缺少依据时不会根据时间或默认模型补全。Codex 的[协议定义](https://github.com/openai/codex/blob/11be221f5a8623e7a9e32b446a26106eec7ccca4/codex-rs/protocol/src/protocol.rs#L2685-L2696)说明该字段记录采样时选用的模型。[服务端改派事件](https://github.com/openai/codex/blob/11be221f5a8623e7a9e32b446a26106eec7ccca4/codex-rs/rollout/src/policy.rs#L193-L216)通常不会持久化。Local records cannot prove which backend weights served a request.
-
-The scanner matches request records with their corresponding legacy `token_count` snapshots, deduplicates response IDs and repeated cumulative counts, and skips inherited fork prefixes when the log declares an ordinal boundary. It counts compactions once and exposes their token subtotal. Input excludes cache reads and writes; reasoning is already inside output. Older logs without stable IDs, fork markers or matching snapshots can remain ambiguous. Totals describe available logs and do not measure subscription charges or remaining quota.
-
-## Privacy and verification · 隐私与验证
-
-默认读取 `$CODEX_HOME` 或 `~/.codex` 下的 `sessions/` 与 `archived_sessions/`。工具不修改源日志，不读取登录凭据，不发起模型探测，不上传数据。命令行只在进程内保留用量元数据，退出后不保存账本。输出包含用量、日期和模型标识，请自行判断是否适合分享。安装和克隆需要网络，运行统计无需联网。
-
-Run `npm test` to exercise synthetic fixtures, including mixed models, duplicate records, compaction, fork boundaries, cache accounting, date filters and partial writes. The demo and tests never need your own Codex logs.
-
-Part of AhaUsage. Independent of OpenAI. Related projects include [ccusage](https://github.com/ccusage/ccusage) and [codex-model-watch](https://github.com/ysh1112/codex-model-watch).
+Independent community project. Related tools include [ccusage](https://github.com/ccusage/ccusage) and [codex-model-watch](https://github.com/ysh1112/codex-model-watch).
 
 [MIT License](LICENSE)

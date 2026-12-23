@@ -46,4 +46,4 @@ function readUsage(options) {
   return createMonitor(options).read();
 }
 
-module.exports = { readUsage, createMonitor, readUsageLog, summarize };
+module.exports = { readUsage, createMonitor, readUsageLog, summarize, ...require('./lib/pricing') };
