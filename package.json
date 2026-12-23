@@ -1,0 +1,26 @@
+{
+  "name": "ahausage-core",
+  "version": "0.1.0",
+  "description": "Local Codex token usage by request, model, day and project. No runtime dependencies.",
+  "license": "MIT",
+  "repository": "github:IHKYoung/ahausage-core",
+  "engines": {
+    "node": ">=22"
+  },
+  "type": "commonjs",
+  "main": "index.js",
+  "bin": {
+    "ahausage": "cli.js"
+  },
+  "files": [
+    "cli.js",
+    "index.js",
+    "lib",
+    "example"
+  ],
+  "scripts": {
+    "test": "node --test",
+    "demo": "node cli.js --demo",
+    "start": "node cli.js"
+  }
+}
