@@ -10,8 +10,10 @@ const help = [
   '',
   'Usage: codex-usage-cost [--today | --month | --since YYYY-MM-DD --until YYYY-MM-DD]',
   '                        [--project DIR] [--home DIR] [--json] [--watch] [--interval SECONDS]',
-  '                        [--monitor] [--runtime-dir DIR] [--demo] [--help]',
+  '                        [--monitor] [--archives] [--samples] [--runtime-dir DIR] [--demo] [--help]',
   '--monitor: compare server reports and reroute notices, list background tasks separately.',
+  '--samples: include individual usage rows in the JSON model trace.',
+  '--archives: also stream .jsonl.zst rollouts (requires Node.js with Zstd).',
   '--runtime-dir: read additional runtime .log or timestamped notification .jsonl files.',
   'Defaults: all local dates, $CODEX_HOME or ~/.codex, refresh every 10s in watch mode.',
   'Model source: request > same-turn context > thread settings > unknown.',
@@ -43,6 +45,13 @@ function formatMonitor(report) {
   lines.push('Within-session request model changes: ' + v.changes);
   for (const change of v.recentChanges.slice(0, 5)) {
     lines.push('  ' + change.timestamp + ' · ' + change.origin + ' · ' + change.from + ' → ' + change.to);
+  }
+  lines.push('Inferred changes involving context or settings: ' + v.inferredChanges);
+  for (const row of (report.trace || []).filter(r => r.change === 'inferred')
+    .sort((a, b) => b.timestamp.localeCompare(a.timestamp)).slice(0, 5)) {
+    lines.push('  ' + row.timestamp + ' · ' + row.origin + ' · ' + row.previous.model + ' → ' + row.model +
+      ' · ' + row.source + (row.applied ? ' · setting ' + row.applied.model + ' at ' + row.applied.timestamp : '') +
+      (row.limitError ? ' · earlier limit error at ' + row.limitError : ''));
   }
   if (routing.excluded) return lines.concat('Global runtime logs excluded by --project.');
   const sources = Object.entries(routing.sources).map(([key, value]) => key + '=' + value);
@@ -99,15 +108,16 @@ function format(report, demo) {
   return lines.join('\n');
 }
 
-function main() {
+async function main() {
   const { values } = parseArgs({ options: {
     home: { type: 'string' }, project: { type: 'string' }, json: { type: 'boolean' },
     since: { type: 'string' }, until: { type: 'string' }, today: { type: 'boolean' }, month: { type: 'boolean' },
     demo: { type: 'boolean' }, watch: { type: 'boolean', short: 'w' },
-    monitor: { type: 'boolean' }, 'runtime-dir': { type: 'string' },
+    monitor: { type: 'boolean' }, archives: { type: 'boolean' }, samples: { type: 'boolean' }, 'runtime-dir': { type: 'string' },
     interval: { type: 'string', default: '10' }, help: { type: 'boolean', short: 'h' },
   } });
   if (values.help) return console.log(help);
+  if (values.samples) { values.trace = 'samples'; values.monitor = true; }
   if (values['runtime-dir']) { values.runtimeDir = values['runtime-dir']; values.monitor = true; }
   const seconds = Number(values.interval);
   if (!Number.isInteger(seconds) || seconds < 1 || seconds > 86400) throw new Error('Interval must be 1–86400 seconds.');
@@ -117,23 +127,25 @@ function main() {
     throw new Error('Use --demo without date or filesystem filters.');
   }
   const monitor = values.demo ? null : createMonitor(values);
-  function show() {
+  async function show() {
     const now = new Intl.DateTimeFormat('sv-SE').format(new Date());
     const range = today || month ? { since: month ? now.slice(0, 7) + '-01' : now, until: now } : { since, until };
-    const report = values.demo ? summarize([require('./example/demo')], range) : monitor.read(range);
+    const report = values.demo ? summarize([require('./example/demo')], { ...range, trace: values.trace || values.monitor })
+      : values.archives ? await monitor.readWithArchives(range) : monitor.read(range);
     if (values.demo && values.monitor) {
       report.routing = { sources: { demo: 'synthetic' }, daily: [] };
     }
     if (values.watch && !values.json && process.stdout.isTTY) console.clear();
     console.log(values.json ? JSON.stringify(report) : format(report, values.demo));
   }
-  show();
-  if (values.watch) setInterval(() => {
-    try { show(); } catch (err) { console.error('Scan failed: ' + err.message); }
-  }, seconds * 1000);
+  await show();
+  while (values.watch) {
+    await new Promise(resolve => setTimeout(resolve, seconds * 1000));
+    try { await show(); } catch (err) { console.error('Scan failed: ' + err.message); }
+  }
 }
 
-try { main(); } catch (error) {
+main().catch(error => {
   console.error('codex-usage-cost: ' + error.message);
   process.exitCode = 1;
-}
+});
